@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Fénix Dorado - El Vuelo Eterno</title>
+    <style>
+        :root {
+            --gold: #d4af37;
+            --dark: #0a0a0a;
+            --accent: #ffcc33;
+            --ice: #a5f2f3;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: var(--dark);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            touch-action: none;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            height: 600px;
+            background: radial-gradient(circle, #1a1a1a 0%, #050505 100%);
+            border: 2px solid var(--gold);
+            box-shadow: 0 0 30px rgba(212, 175, 55, 0.2);
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: var(--gold);
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        #score {
+            position: absolute;
+            top: 20px;
+            font-size: 40px;
+            font-weight: bold;
+            text-shadow: 0 0 10px rgba(0,0,0,0.8);
+            pointer-events: none;
+        }
+
+        .screen {
+            background: rgba(0, 0, 0, 0.9);
+            padding: 25px;
+            border-radius: 15px;
+            border: 1px solid var(--gold);
+            text-align: center;
+            pointer-events: auto;
+            width: 80%;
+            box-shadow: 0 0 20px rgba(255, 204, 51, 0.2);
+        }
+
+        h1 { margin-top: 0; color: var(--accent); letter-spacing: 2px; }
+        p { color: #ccc; }
+        
+        button {
+            background: linear-gradient(to bottom, var(--accent), var(--gold));
+            color: black;
+            border: none;
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            border-radius: 8px;
+            margin-top: 15px;
+            transition: all 0.2s;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        }
+        button:hover { transform: scale(1.05); filter: brightness(1.1); }
+        button:active { transform: scale(0.95); }
+
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        
+        <div id="ui-layer">
+            <div id="score">0</div>
+            
+            <div id="start-screen" class="screen">
+                <h1>FÉNIX DORADO</h1>
+                <p>Esquiva el hielo y el oro</p>
+                <p><small>Toca para elevarte</small></p>
+                <button id="start-btn">INICIAR VUELO</button>
+            </div>
+
+            <div id="gameover-screen" class="screen hidden">
+                <h1>EL FÉNIX CAYÓ</h1>
+                <p>Puntuación: <span id="final-score">0</span></p>
+                <p>Mejor marca: <span id="best-score">0</span></p>
+                <button id="restart-btn">RESURGIR</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreElement = document.getElementById('score');
+    const startScreen = document.getElementById('start-screen');
+    const gameoverScreen = document.getElementById('gameover-screen');
+    const startBtn = document.getElementById('start-btn');
+    const restartBtn = document.getElementById('restart-btn');
+    const finalScoreDisplay = document.getElementById('final-score');
+    const bestScoreDisplay = document.getElementById('best-score');
+
+    canvas.width = 400;
+    canvas.height = 600;
+
+    const config = {
+        gravity: 0.25,
+        jump: -4.8,
+        pipeWidth: 65,
+        pipeGap: 165,
+        basePipeSpeed: 2.2,
+        currentPipeSpeed: 2.2,
+        spawnRate: 100,
+        speedIncrement: 0.05
+    };
+
+    let phoenix = { x: 60, y: 300, velocity: 0, radius: 18, rotation: 0 };
+    let pipes = [];
+    let particles = [];
+    let frameCount = 0;
+    let score = 0;
+    let bestScore = localStorage.getItem('fenixBestScore') || 0;
+    let gameState = 'START';
+
+    class Particle {
+        constructor(x, y) {
+            this.x = x;
+            this.y = y;
+            this.size = Math.random() * 8 + 2;
+            this.speedX = Math.random() * -3 - 1;
+            this.speedY = (Math.random() - 0.5) * 2;
+            this.color = `hsla(${Math.random() * 30 + 15}, 100%, 50%, ${Math.random()})`;
+            this.life = 1;
+        }
+        update() {
+            this.x += this.speedX;
+            this.y += this.speedY;
+            this.life -= 0.03;
+            if (this.size > 0.2) this.size -= 0.1;
+        }
+        draw() {
+            ctx.fillStyle = this.color;
+            ctx.globalAlpha = this.life;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    function drawPhoenix() {
+        if (gameState === 'PLAYING') {
+            for(let i=0; i<3; i++) {
+                particles.push(new Particle(phoenix.x - 10, phoenix.y));
+            }
+        }
+        ctx.save();
+        ctx.translate(phoenix.x, phoenix.y);
+        phoenix.rotation = Math.min(Math.PI / 4, Math.max(-Math.PI / 4, phoenix.velocity * 0.1));
+        ctx.rotate(phoenix.rotation);
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = '#ff6600';
+        ctx.fillStyle = '#d4af37';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-30, -25, -12, 8);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(30, -25, 12, 8);
+        ctx.fill();
+        ctx.fillStyle = '#ffcc33';
+        ctx.beginPath();
+        ctx.arc(0, -6, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, -15);
+        ctx.lineTo(-4, -10);
+        ctx.lineTo(4, -10);
+        ctx.fill();
+        ctx.fillStyle = '#ff4400';
+        ctx.beginPath();
+        ctx.moveTo(-5, 5);
+        ctx.lineTo(0, 25);
+        ctx.lineTo(5, 5);
+        ctx.fill();
+        ctx.restore();
+    }
+
+    function createPipe() {
+        const minHeight = 60;
+        const maxAvailable = canvas.height - config.pipeGap - minHeight;
+        const topHeight = Math.floor(Math.random() * (maxAvailable - minHeight + 1)) + minHeight;
+        const isIce = Math.random() < 0.3;
+        pipes.push({ x: canvas.width, top: topHeight, passed: false, type: isIce ? 'ice' : 'gold' });
+    }
+
+    function drawPipes() {
+        pipes.forEach(pipe => {
+            let grad = ctx.createLinearGradient(pipe.x, 0, pipe.x + config.pipeWidth, 0);
+            if (pipe.type === 'ice') {
+                grad.addColorStop(0, '#74ebd5');
+                grad.addColorStop(0.5, '#a5f2f3');
+                grad.addColorStop(1, '#ffffff');
+                ctx.shadowColor = '#a5f2f3';
+                ctx.shadowBlur = 10;
+            } else {
+                grad.addColorStop(0, '#8a6d3b');
+                grad.addColorStop(0.5, '#d4af37');
+                grad.addColorStop(1, '#f9f295');
+                ctx.shadowColor = 'transparent';
+                ctx.shadowBlur = 0;
+            }
+            ctx.fillStyle = grad;
+            ctx.fillRect(pipe.x, 0, config.pipeWidth, pipe.top);
+            const bottomY = pipe.top + config.pipeGap;
+            ctx.fillRect(pipe.x, bottomY, config.pipeWidth, canvas.height - bottomY);
+            ctx.strokeStyle = pipe.type === 'ice' ? '#fff' : '#5c4a1f';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(pipe.x, 0, config.pipeWidth, pipe.top);
+            ctx.strokeRect(pipe.x, bottomY, config.pipeWidth, canvas.height - bottomY);
+            ctx.shadowBlur = 0;
+        });
+    }
+
+    function update() {
+        if (gameState !== 'PLAYING') return;
+        phoenix.velocity += config.gravity;
+        phoenix.y += phoenix.velocity;
+        if (phoenix.y + phoenix.radius > canvas.height || phoenix.y - phoenix.radius < 0) endGame();
+        particles.forEach((p, i) => {
+            p.update();
+            if (p.life <= 0) particles.splice(i, 1);
+        });
+        if (frameCount % Math.max(60, config.spawnRate - Math.floor(score * 2)) === 0) createPipe();
+        config.currentPipeSpeed = config.basePipeSpeed + (score * config.speedIncrement);
+        pipes.forEach((pipe, index) => {
+            pipe.x -= config.currentPipeSpeed;
+            if (phoenix.x + phoenix.radius - 5 > pipe.x && phoenix.x - phoenix.radius + 5 < pipe.x + config.pipeWidth) {
+                if (phoenix.y - phoenix.radius + 5 < pipe.top || phoenix.y + phoenix.radius - 5 > pipe.top + config.pipeGap) {
+                    endGame();
+                }
+            }
+            if (!pipe.passed && pipe.x + config.pipeWidth < phoenix.x) {
+                score++;
+                scoreElement.innerText = score;
+                pipe.passed = true;
+            }
+            if (pipe.x + config.pipeWidth < 0) pipes.splice(index, 1);
+        });
+        frameCount++;
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.15)";
+        for(let i=0; i<15; i++) {
+            let x = (i * 70 - (frameCount * 0.2)) % canvas.width;
+            if (x < 0) x += canvas.width;
+            ctx.beginPath();
+            ctx.arc(x, (i * 90) % canvas.height, 1, 0, Math.PI*2);
+            ctx.fill();
+        }
+        particles.forEach(p => p.draw());
+        drawPipes();
+        drawPhoenix();
+    }
+
+    function gameLoop() {
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    function jump() {
+        if (gameState === 'PLAYING') phoenix.velocity = config.jump;
+    }
+
+    function startGame() {
+        score = 0;
+        scoreElement.innerText = '0';
+        pipes = [];
+        particles = [];
+        phoenix.y = 300;
+        phoenix.velocity = 0;
+        config.currentPipeSpeed = config.basePipeSpeed;
+        frameCount = 0;
+        gameState = 'PLAYING';
+        startScreen.classList.add('hidden');
+        gameoverScreen.classList.add('hidden');
+        scoreElement.classList.remove('hidden');
+    }
+
+    function endGame() {
+        gameState = 'GAMEOVER';
+        if (score > bestScore) {
+            bestScore = score;
+            localStorage.setItem('fenixBestScore', bestScore);
+        }
+        finalScoreDisplay.innerText = score;
+        bestScoreDisplay.innerText = bestScore;
+        gameoverScreen.classList.remove('hidden');
+        scoreElement.classList.add('hidden');
+    }
+
+    window.addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'ArrowUp') jump(); });
+    canvas.addEventListener('mousedown', jump);
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); jump(); }, { passive: false });
+    startBtn.addEventListener('click', startGame);
+    restartBtn.addEventListener('click', startGame);
+    gameLoop();
+</script>
+</body>
+</html>
